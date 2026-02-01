@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PartyOn - Stream Audio</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 20px;
+        }
+
+        .container {
+            background: rgba(255, 255, 255, 0.95);
+            border-radius: 20px;
+            padding: 40px;
+            max-width: 500px;
+            width: 100%;
+            box-shadow: 0 20px 60px rgba(0, 0, 0, 0.3);
+            text-align: center;
+        }
+
+        h1 {
+            color: #667eea;
+            margin-bottom: 10px;
+            font-size: 2.5em;
+        }
+
+        .subtitle {
+            color: #666;
+            margin-bottom: 30px;
+            font-size: 0.9em;
+        }
+
+        .status {
+            background: #f0f0f0;
+            border-radius: 10px;
+            padding: 20px;
+            margin-bottom: 30px;
+        }
+
+        .status-item {
+            display: flex;
+            justify-content: space-between;
+            margin: 10px 0;
+            font-size: 0.95em;
+        }
+
+        .status-label {
+            color: #666;
+        }
+
+        .status-value {
+            font-weight: bold;
+            color: #333;
+        }
+
+        .status-indicator {
+            display: inline-block;
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            margin-right: 8px;
+        }
+
+        .status-indicator.connected {
+            background: #4caf50;
+        }
+
+        .status-indicator.disconnected {
+            background: #f44336;
+        }
+
+        .player-controls {
+            margin: 30px 0;
+        }
+
+        button {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            border: none;
+            padding: 15px 40px;
+            font-size: 1.1em;
+            border-radius: 50px;
+            cursor: pointer;
+            transition: transform 0.2s, box-shadow 0.2s;
+            font-weight: bold;
+        }
+
+        button:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 20px rgba(102, 126, 234, 0.4);
+        }
+
+        button:active:not(:disabled) {
+            transform: translateY(0);
+        }
+
+        button:disabled {
+            opacity: 0.6;
+            cursor: not-allowed;
+        }
+
+        .volume-control {
+            margin: 20px 0;
+        }
+
+        .volume-slider {
+            width: 100%;
+            height: 6px;
+            border-radius: 3px;
+            outline: none;
+            -webkit-appearance: none;
+            background: #ddd;
+        }
+
+        .volume-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #667eea;
+            cursor: pointer;
+        }
+
+        .volume-slider::-moz-range-thumb {
+            width: 20px;
+            height: 20px;
+            border-radius: 50%;
+            background: #667eea;
+            cursor: pointer;
+            border: none;
+        }
+
+        .volume-label {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            color: #666;
+            font-size: 0.9em;
+        }
+
+        .info {
+            background: #e3f2fd;
+            border-left: 4px solid #2196f3;
+            padding: 15px;
+            border-radius: 5px;
+            margin-top: 20px;
+            text-align: left;
+            font-size: 0.9em;
+            color: #1976d2;
+        }
+
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        .pulsing {
+            animation: pulse 1.5s ease-in-out infinite;
+        }
+    </style>
+</head>
+<body>
+<div class="container">
+    <h1>🎵 jParty</h1>
+    <p class="subtitle">Stream PC Audio to Any Device</p>
+
+    <div class="status">
+        <div class="status-item">
+            <span class="status-label">Connection:</span>
+            <span class="status-value">
+                    <span class="status-indicator disconnected" id="connectionIndicator"></span>
+                    <span id="connectionStatus">Disconnected</span>
+                </span>
+        </div>
+        <div class="status-item">
+            <span class="status-label">Buffered:</span>
+            <span class="status-value" id="bufferStatus">0 seconds</span>
+        </div>
+    </div>
+
+    <div class="player-controls">
+        <button id="playButton" onclick="toggleStream()">▶ Play Stream</button>
+    </div>
+
+    <div class="volume-control">
+        <div class="volume-label">
+            <span>🔊 Volume</span>
+            <span id="volumeValue">100%</span>
+        </div>
+        <input type="range" min="0" max="100" value="100" class="volume-slider" id="volumeSlider">
+    </div>
+
+    <div class="info" th:if="${ipAddress}">
+        <strong>Access URL:</strong><br>
+        http://<span th:text="${ipAddress}">localhost</span>:8080
+    </div>
+</div>
+
+<script>
+    let ws = null;
+    let audioContext = null;
+    let sourceNode = null;
+    let gainNode = null;
+    let isPlaying = false;
+    let audioQueue = [];
+    let nextPlayTime = 0;
+
+    const playButton = document.getElementById('playButton');
+    const connectionStatus = document.getElementById('connectionStatus');
+    const connectionIndicator = document.getElementById('connectionIndicator');
+    const bufferStatus = document.getElementById('bufferStatus');
+    const volumeSlider = document.getElementById('volumeSlider');
+    const volumeValue = document.getElementById('volumeValue');
+
+    // Volume control
+    volumeSlider.addEventListener('input', (e) => {
+        const volume = e.target.value / 100;
+        volumeValue.textContent = e.target.value + '%';
+        if (gainNode) {
+            gainNode.gain.value = volume;
+        }
+    });
+
+    function toggleStream() {
+        if (isPlaying) {
+            stopStream();
+        } else {
+            startStream();
+        }
+    }
+
+    function startStream() {
+        if (!audioContext) {
+            audioContext = new (window.AudioContext || window.webkitAudioContext)();
+            gainNode = audioContext.createGain();
+            gainNode.connect(audioContext.destination);
+            gainNode.gain.value = volumeSlider.value / 100;
+        }
+
+        const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+        const wsUrl = `${protocol}//${window.location.host}/audio-stream`;
+
+        ws = new WebSocket(wsUrl);
+        ws.binaryType = 'arraybuffer';
+
+        ws.onopen = () => {
+            updateConnectionStatus(true);
+            isPlaying = true;
+            playButton.textContent = '⏸ Stop Stream';
+            audioContext.resume();
+        };
+
+        ws.onmessage = (event) => {
+            if (event.data instanceof ArrayBuffer) {
+                scheduleAudio(event.data);
+            }
+        };
+
+        ws.onerror = (error) => {
+            console.error('WebSocket error:', error);
+            updateConnectionStatus(false);
+        };
+
+        ws.onclose = () => {
+            updateConnectionStatus(false);
+            if (isPlaying) {
+                setTimeout(() => {
+                    if (isPlaying) startStream();
+                }, 2000);
+            }
+        };
+    }
+
+    function scheduleAudio(audioData) {
+        audioContext.decodeAudioData(audioData.slice(0), (buffer) => {
+            const source = audioContext.createBufferSource();
+            source.buffer = buffer;
+            source.connect(gainNode);
+
+            const currentTime = audioContext.currentTime;
+            if (nextPlayTime < currentTime) {
+                nextPlayTime = currentTime;
+            }
+
+            source.start(nextPlayTime);
+            nextPlayTime += buffer.duration;
+
+            const bufferedTime = nextPlayTime - currentTime;
+            bufferStatus.textContent = bufferedTime.toFixed(2) + ' seconds';
+        }, (error) => {
+            console.error('Error decoding audio:', error);
+        });
+    }
+
+    function stopStream() {
+        isPlaying = false;
+        playButton.textContent = '▶ Play Stream';
+
+        if (ws) {
+            ws.close();
+            ws = null;
+        }
+
+        if (audioContext) {
+            audioContext.suspend();
+        }
+
+        nextPlayTime = 0;
+        bufferStatus.textContent = '0 seconds';
+        updateConnectionStatus(false);
+    }
+
+    function updateConnectionStatus(connected) {
+        if (connected) {
+            connectionStatus.textContent = 'Connected';
+            connectionIndicator.classList.remove('disconnected');
+            connectionIndicator.classList.add('connected');
+            connectionIndicator.classList.remove('pulsing');
+        } else {
+            connectionStatus.textContent = isPlaying ? 'Reconnecting...' : 'Disconnected';
+            connectionIndicator.classList.remove('connected');
+            connectionIndicator.classList.add('disconnected');
+            if (isPlaying) {
+                connectionIndicator.classList.add('pulsing');
+            } else {
+                connectionIndicator.classList.remove('pulsing');
+            }
+        }
+    }
+
+    // Clean up on page unload
+    window.addEventListener('beforeunload', () => {
+        stopStream();
+    });
+</script>
+</body>
+</html>

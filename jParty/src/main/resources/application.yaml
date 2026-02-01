@@ -1,0 +1,21 @@
+spring:
+  application:
+    name: jParty
+  thymeleaf:
+    cache: false
+    prefix: classpath:/templates/
+    suffix: .html
+  
+  websocket:
+    message-size-limit: 512KB
+    send-buffer-size-limit: 1MB
+    send-time-limit: 20000
+
+  banner:
+    location: classpath:banner.txt
+
+
+
+server:
+  port: 8080
+
